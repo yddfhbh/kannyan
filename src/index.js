@@ -33,7 +33,10 @@ import {
 } from './gemini-answer.js';
 import {
   ActivityType,
+  ActionRowBuilder,
   AttachmentBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   Client,
   Events,
   GatewayIntentBits,
@@ -170,6 +173,7 @@ import {
   extractPercentPermanentMemory,
   inferPermanentMemoryUsage,
   permanentMemoryMaxTextLength,
+  permanentMemoryAdminUserId,
   PermanentMemoryStore,
 } from './gemini-permanent-memory.js';
 import {
@@ -347,7 +351,6 @@ const geminiFallbackStatusCodes = new Set([404, 429, 500, 503, 504]);
 const discordMessageChunkMaxLength = 1900;
 const geminiMemoryPath = fileURLToPath(new URL('../data/gemini-memory.json', import.meta.url));
 const geminiPermanentMemoryPath = fileURLToPath(new URL('../data/gemini-permanent-memory.json', import.meta.url));
-const geminiPermanentMemoryAdminUserId = '635107514471415808';
 const geminiMemoryResetAdminUserId = '635107514471415808';
 const blacklistAdminUserId = '635107514471415808';
 const deleteMessagesAdminUserId = '635107514471415808';
@@ -397,6 +400,8 @@ const disabledEnvPattern = /^(?:0|false|off|no)$/i;
 const pyhokWikiSearchConfig = getPyhokWikiSearchConfig();
 
 const geminiPermanentMemory = new PermanentMemoryStore(geminiPermanentMemoryPath);
+const pendingPermanentMemoryDeletions = new Map();
+const permanentMemoryDeletionTimeoutMs = 60_000;
 const geminiSystemInstruction = [
   '너는 밝고 다정한 고양이귀 미소녀 스타일의 가상 챗봇이다.',
   '너의 이름은 "깐냥"이고, CODEX에 의해 만들어졌다.',
@@ -1582,6 +1587,11 @@ client.on(Events.MessageCreate, async (message) => runChatBudget(async () => {
 if (memoryResetHandled) {
   return;
 }
+
+  const permanentMemoryManagementHandled = await handlePermanentMemoryManagementMessage(message);
+  if (permanentMemoryManagementHandled) {
+    return;
+  }
 
   const permanentMemoryHandled = await handlePercentPermanentMemoryMessage(message);
   if (permanentMemoryHandled) {
@@ -5387,12 +5397,139 @@ async function handleGeminiMemoryResetMessage(message) {
   return true;
 }
 
+async function handlePermanentMemoryManagementMessage(message) {
+  const content = message.content.trim();
+  const isListCommand = content === '!영구기억';
+  const deleteMatch = content.match(/^!영구기억삭제\s+(.+)$/);
+  if (!isListCommand && !deleteMatch) {
+    return false;
+  }
+
+  if (message.author.id !== permanentMemoryAdminUserId) {
+    await message.reply({
+      content: '영구 기억을 관리할 권한이 없다냥.',
+      allowedMentions: { parse: [], repliedUser: false },
+    });
+    return true;
+  }
+
+  try {
+    const entries = await geminiPermanentMemory.listAll(message.author.id);
+    if (isListCommand) {
+      await replyPermanentMemoryList(message, entries);
+      return true;
+    }
+
+    const numberText = deleteMatch[1].trim();
+    if (!/^\d+$/.test(numberText) || Number(numberText) < 1) {
+      await message.reply({ content: '삭제할 기억 번호는 양의 정수로 입력해달라냥.', allowedMentions: { parse: [], repliedUser: false } });
+      return true;
+    }
+
+    const target = entries[Number(numberText) - 1];
+    if (!target) {
+      await message.reply({ content: `해당 번호의 영구 기억이 없다냥. 현재 ${entries.length}개 저장되어 있다냥.`, allowedMentions: { parse: [], repliedUser: false } });
+      return true;
+    }
+
+    const token = randomUUID();
+    const timeout = setTimeout(() => pendingPermanentMemoryDeletions.delete(token), permanentMemoryDeletionTimeoutMs);
+    pendingPermanentMemoryDeletions.set(token, {
+      actorId: message.author.id,
+      entryId: target.id,
+      timeout,
+    });
+
+    await message.reply({
+      content: `⚠️ 영구 기억 삭제 확인\n삭제 대상:\n[${numberText}] ${target.text}\n저장 시각: ${formatPermanentMemoryDate(target.createdAt)}\n\n정말 삭제하시겠냥?`,
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`permanent-memory-delete-confirm:${token}`).setLabel('삭제 확인').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`permanent-memory-delete-cancel:${token}`).setLabel('취소').setStyle(ButtonStyle.Secondary),
+      )],
+      allowedMentions: { parse: [], repliedUser: false },
+    });
+  } catch (error) {
+    console.error('Failed to manage permanent Gemini memory:');
+    console.error(error);
+    await message.reply({
+      content: error?.code === 'PERMANENT_MEMORY_CORRUPTED'
+        ? '⚠️ 영구 기억 저장소가 손상되어 조회/삭제를 차단했다냥. 원본 파일을 보존 중이니 관리자에게 복구를 요청해달라냥.'
+        : '영구 기억을 조회하다가 문제가 생겼다냥.',
+      allowedMentions: { parse: [], repliedUser: false },
+    });
+  }
+  return true;
+}
+
+async function replyPermanentMemoryList(message, entries) {
+  if (entries.length === 0) {
+    await message.reply({ content: '📚 깐냥 영구기억 목록\n저장된 영구 기억이 없다냥.', allowedMentions: { parse: [], repliedUser: false } });
+    return;
+  }
+
+  const lines = ['📚 깐냥 영구기억 목록', ''];
+  entries.forEach((entry, index) => {
+    lines.push(`[${index + 1}] ${entry.text}`);
+    lines.push(`저장 시각: ${formatPermanentMemoryDate(entry.createdAt)}`);
+  });
+  lines.push('', `총 ${entries.length}개 저장됨.`);
+  const chunks = splitDiscordMessage(lines.join('\n'), discordMessageChunkMaxLength);
+  await message.reply({ content: chunks[0], allowedMentions: { parse: [], repliedUser: false } });
+  for (const chunk of chunks.slice(1)) {
+    await message.channel.send({ content: chunk, allowedMentions: { parse: [], repliedUser: false } });
+  }
+}
+
+function formatPermanentMemoryDate(value) {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp)
+    ? new Date(timestamp).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })
+    : '알 수 없음';
+}
+
+async function handlePermanentMemoryManagementInteraction(interaction) {
+  const match = interaction.customId?.match(/^permanent-memory-delete-(confirm|cancel):(.+)$/);
+  if (!match) {
+    return false;
+  }
+
+  const pending = pendingPermanentMemoryDeletions.get(match[2]);
+  if (!pending) {
+    await interaction.reply({ content: '삭제 확인 절차가 만료되었거나 이미 처리되었다냥.', flags: MessageFlags.Ephemeral });
+    return true;
+  }
+  if (interaction.user.id !== pending.actorId) {
+    await interaction.reply({ content: '이 삭제 확인 버튼을 사용할 권한이 없다냥.', flags: MessageFlags.Ephemeral });
+    return true;
+  }
+
+  clearTimeout(pending.timeout);
+  pendingPermanentMemoryDeletions.delete(match[2]);
+  if (match[1] === 'cancel') {
+    await interaction.update({ content: '영구 기억 삭제를 취소했다냥.', components: [] });
+    return true;
+  }
+
+  try {
+    const deleted = await geminiPermanentMemory.deleteById({ id: pending.entryId, actorId: interaction.user.id });
+    await interaction.update({
+      content: deleted ? `영구 기억 [${deleted.id}]을 삭제했다냥. 목록의 번호는 다시 정렬된다냥.` : '해당 영구 기억은 이미 삭제되었거나 존재하지 않는다냥.',
+      components: [],
+    });
+  } catch (error) {
+    console.error('Failed to delete permanent Gemini memory:');
+    console.error(error);
+    await interaction.update({ content: '영구 기억 삭제에 실패했다냥. 기존 데이터는 보존했다냥.', components: [] });
+  }
+  return true;
+}
+
 async function handlePercentPermanentMemoryMessage(message) {
   const permanentMemoryClearCommand = message.content.trim();
   const clearCurrentGuildOnly = permanentMemoryClearCommand === '%기억제거 이서버만';
 
   if (permanentMemoryClearCommand === '%기억제거' || clearCurrentGuildOnly) {
-    if (message.author.id !== geminiPermanentMemoryAdminUserId) {
+    if (message.author.id !== permanentMemoryAdminUserId) {
       await message.reply({
         content: '영구 기억을 제거할 권한이 없다냥.',
         allowedMentions: { parse: [], repliedUser: false },
@@ -5424,7 +5561,9 @@ async function handlePercentPermanentMemoryMessage(message) {
       console.error('Failed to clear permanent Gemini memory:');
       console.error(error);
       await message.reply({
-        content: '영구 기억을 삭제하다가 문제가 생겼다냥.',
+        content: error?.code === 'PERMANENT_MEMORY_CORRUPTED'
+          ? '⚠️ 영구 기억 저장소가 손상되어 삭제를 차단했다냥. 원본 파일을 보존 중이니 관리자에게 복구를 요청해달라냥.'
+          : '영구 기억을 삭제하다가 문제가 생겼다냥.',
         allowedMentions: { parse: [], repliedUser: false },
       });
     }
@@ -5471,7 +5610,9 @@ async function handlePercentPermanentMemoryMessage(message) {
     console.error('Failed to save permanent Gemini memory:');
     console.error(error);
     await message.reply({
-      content: '영구 기억을 저장하다가 문제가 생겼다냥.',
+      content: error?.code === 'PERMANENT_MEMORY_CORRUPTED'
+        ? '⚠️ 영구 기억 저장소가 손상되어 저장을 차단했다냥. 원본 파일을 보존 중이니 관리자에게 복구를 요청해달라냥.'
+        : '영구 기억을 저장하다가 문제가 생겼다냥.',
       allowedMentions: { parse: [], repliedUser: false },
     });
   }
@@ -5502,6 +5643,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
   try {
     const blacklistedInteractionBlocked = await blockBlacklistedInteraction(interaction);
     if (blacklistedInteractionBlocked) {
+      return;
+    }
+
+    if (await handlePermanentMemoryManagementInteraction(interaction)) {
       return;
     }
 
