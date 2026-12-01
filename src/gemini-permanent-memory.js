@@ -3,6 +3,30 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export const permanentMemoryMaxTextLength = 1800;
+export const permanentMemoryAdminUserId = '635107514471415808';
+
+export function parsePermanentMemoryManagementCommand(content) {
+  const normalizedContent = String(content ?? '').trim();
+  if (normalizedContent === '%영구기억') {
+    return { type: 'list' };
+  }
+
+  const deleteMatch = normalizedContent.match(/^%영구기억삭제\s+(.+)$/);
+  if (deleteMatch) {
+    return { type: 'delete', numberText: deleteMatch[1].trim() };
+  }
+
+  return null;
+}
+
+export class PermanentMemoryCorruptedError extends Error {
+  constructor(filePath, cause) {
+    super(`Permanent memory storage is corrupted: ${filePath}`, { cause });
+    this.name = 'PermanentMemoryCorruptedError';
+    this.code = 'PERMANENT_MEMORY_CORRUPTED';
+    this.filePath = filePath;
+  }
+}
 
 const permanentMemoryTriggerPattern = /(기억해줘|기억해둬|기억해)/g;
 const permanentMemoryUsagePattern = /\[\[\s*PERMANENT_MEMORY_USED\s*:\s*([^\]]*)\]\]/gi;
@@ -154,6 +178,11 @@ export class PermanentMemoryStore {
     this.loaded = false;
     this.loadPromise = null;
     this.saveQueue = Promise.resolve();
+    this.mutationQueue = Promise.resolve();
+    this.backupPath = `${filePath}.backup`;
+    this.backupCreated = false;
+    this.loadStatus = 'unloaded';
+    this.loadError = null;
   }
 
   async ensureLoaded() {
@@ -167,6 +196,9 @@ export class PermanentMemoryStore {
 
   async add({ scopeId, text, authorId, authorName }) {
     await this.ensureLoaded();
+
+    return this.runMutation(async () => {
+    this.assertWritable();
 
     const normalizedText = cleanPermanentMemoryText(text);
     if (!normalizedText) {
@@ -233,6 +265,7 @@ export class PermanentMemoryStore {
       created: true,
       contributorAdded: true,
     };
+    });
   }
 
   async search(scopeId, query, options = {}) {
@@ -265,15 +298,22 @@ export class PermanentMemoryStore {
   async clearAll() {
     await this.ensureLoaded();
 
+    return this.runMutation(async () => {
+    this.assertWritable();
+
     const deletedCount = this.entries.length;
     this.entries = [];
     await this.save();
 
     return deletedCount;
+    });
   }
 
   async clearScope(scopeId) {
     await this.ensureLoaded();
+
+    return this.runMutation(async () => {
+    this.assertWritable();
 
     const normalizedScopeId = String(scopeId ?? '').trim();
     if (!normalizedScopeId) {
@@ -287,29 +327,98 @@ export class PermanentMemoryStore {
     await this.save();
 
     return deletedCount;
+    });
+  }
+
+  async listAll(actorId) {
+    await this.ensureLoaded();
+    this.assertAdmin(actorId);
+    this.assertWritable();
+    return this.entries.map(cloneEntry);
+  }
+
+  async deleteById({ id, actorId }) {
+    await this.ensureLoaded();
+    this.assertAdmin(actorId);
+
+    const normalizedId = String(id ?? '').trim();
+    if (!normalizedId) {
+      throw new TypeError('Permanent memory ID is required.');
+    }
+
+    return this.runMutation(async () => {
+      this.assertAdmin(actorId);
+      this.assertWritable();
+      const index = this.entries.findIndex((entry) => entry.id === normalizedId);
+      if (index < 0) {
+        return null;
+      }
+
+      const [deletedEntry] = this.entries.splice(index, 1);
+      try {
+        await this.save();
+      } catch (error) {
+        this.entries.splice(index, 0, deletedEntry);
+        throw error;
+      }
+      return cloneEntry(deletedEntry);
+    });
+  }
+
+  assertAdmin(actorId) {
+    if (String(actorId ?? '') !== permanentMemoryAdminUserId) {
+      throw new Error('Permanent memory administration is not authorized.');
+    }
+  }
+
+  assertWritable() {
+    if (this.loadStatus === 'corrupted') {
+      throw this.loadError ?? new PermanentMemoryCorruptedError(this.filePath);
+    }
+  }
+
+  runMutation(operation) {
+    const result = this.mutationQueue.catch(() => {}).then(operation);
+    this.mutationQueue = result.catch(() => {});
+    return result;
   }
 
   async load() {
+    this.loadStatus = 'loading';
     try {
       const raw = await fs.readFile(this.filePath, 'utf8');
       const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new TypeError('Permanent memory JSON root must be an object.');
+      }
       const entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
+      const normalizedEntries = entries.map(normalizeStoredEntry);
+      if (normalizedEntries.some((entry) => entry === null)) {
+        throw new TypeError('Permanent memory contains an invalid entry.');
+      }
 
-      this.entries = entries
-        .map(normalizeStoredEntry)
-        .filter(Boolean);
+      this.entries = normalizedEntries;
+      this.loadStatus = 'ready';
     } catch (error) {
-      if (error.code !== 'ENOENT') {
+      if (error.code === 'ENOENT') {
+        this.entries = [];
+        this.loadStatus = 'ready';
+      } else {
+        this.loadError = new PermanentMemoryCorruptedError(this.filePath, error);
+        this.loadStatus = 'corrupted';
         console.error('Failed to load permanent Gemini memory:');
         console.error(error);
+        console.error(`Permanent memory mutations are disabled until valid JSON is restored: ${this.filePath}`);
+        this.entries = [];
       }
-      this.entries = [];
     } finally {
       this.loaded = true;
     }
   }
 
   async save() {
+    this.assertWritable();
+    await this.createBackupIfNeeded();
     this.saveQueue = this.saveQueue
       .catch(() => {})
       .then(async () => {
@@ -320,10 +429,36 @@ export class PermanentMemoryStore {
         };
 
         await fs.mkdir(path.dirname(this.filePath), { recursive: true });
-        await fs.writeFile(this.filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+        const temporaryPath = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
+        try {
+          await fs.writeFile(temporaryPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+          await fs.rename(temporaryPath, this.filePath);
+        } catch (error) {
+          await fs.rm(temporaryPath, { force: true }).catch(() => {});
+          throw error;
+        }
       });
 
     return this.saveQueue;
+  }
+
+  async createBackupIfNeeded() {
+    if (this.backupCreated) {
+      return;
+    }
+
+    this.backupCreated = true;
+    try {
+      await fs.copyFile(this.filePath, this.backupPath);
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        await fs.mkdir(path.dirname(this.backupPath), { recursive: true });
+        await fs.writeFile(this.backupPath, `${JSON.stringify({ version: 1, savedAt: new Date().toISOString(), entries: [] }, null, 2)}\n`, 'utf8');
+      } else {
+        this.backupCreated = false;
+        throw error;
+      }
+    }
   }
 }
 
@@ -365,10 +500,15 @@ function normalizeStoredContributor(contributor) {
 }
 
 function normalizeDate(value) {
-  const timestamp = Date.parse(value);
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  const original = String(value);
+  const timestamp = Date.parse(original);
   return Number.isFinite(timestamp)
     ? new Date(timestamp).toISOString()
-    : new Date().toISOString();
+    : original;
 }
 
 function normalizeAuthorName(value) {
