@@ -172,6 +172,7 @@ import {
   extractPermanentMemoryUsage,
   extractPercentPermanentMemory,
   inferPermanentMemoryUsage,
+  parsePermanentMemoryManagementCommand,
   permanentMemoryMaxTextLength,
   permanentMemoryAdminUserId,
   PermanentMemoryStore,
@@ -5398,10 +5399,8 @@ async function handleGeminiMemoryResetMessage(message) {
 }
 
 async function handlePermanentMemoryManagementMessage(message) {
-  const content = message.content.trim();
-  const isListCommand = content === '!영구기억';
-  const deleteMatch = content.match(/^!영구기억삭제\s+(.+)$/);
-  if (!isListCommand && !deleteMatch) {
+  const command = parsePermanentMemoryManagementCommand(message.content);
+  if (!command) {
     return false;
   }
 
@@ -5415,12 +5414,12 @@ async function handlePermanentMemoryManagementMessage(message) {
 
   try {
     const entries = await geminiPermanentMemory.listAll(message.author.id);
-    if (isListCommand) {
+    if (command.type === 'list') {
       await replyPermanentMemoryList(message, entries);
       return true;
     }
 
-    const numberText = deleteMatch[1].trim();
+    const numberText = command.numberText;
     if (!/^\d+$/.test(numberText) || Number(numberText) < 1) {
       await message.reply({ content: '삭제할 기억 번호는 양의 정수로 입력해달라냥.', allowedMentions: { parse: [], repliedUser: false } });
       return true;
@@ -10428,6 +10427,8 @@ function getHelpMessage() {
     '`/말걸기 질문:<내용>` 또는 `%질문` - 깐냥이에게 일반 대화를 건다냥. 필요한 경우 최신 정보를 자동으로 검색한다냥.',
     '`%검색 검색어` 또는 `%search query` - 웹 검색 결과를 바탕으로 최신 정보를 명시적으로 정리한다냥.',
     '`/가르치기 정보:<내용>` 또는 `%...기억해줘`, `%...기억해둬`, `%...기억해` - 만료되지 않는 영구 기억에 정보와 작성자를 저장한다냥.',
+    '`%영구기억` - 영구 기억 목록을 확인한다냥. 관리자 전용이다냥.',
+    '`%영구기억삭제 <번호>` - 번호로 영구 기억을 삭제한다냥. 확인 버튼을 눌러야 하며 관리자 전용이다냥.',
     '`/체닷 닉네임:<Chess.com 닉네임>` 또는 `%체닷 닉네임` - Chess.com 래피드, 블리츠, 불렛, 퍼즐 레이팅을 보여준다냥.',
     '`/리체스 멤버이름:<Lichess 멤버 이름>` 또는 `%리체스 멤버이름` - Lichess 래피드, 블리츠, 불렛 레이팅을 보여준다냥.',
     '`/테토 닉네임:[TETR.IO 닉네임]` 또는 `%teto 닉네임` - TETR.IO 프로필 카드를 보여준다냥.',

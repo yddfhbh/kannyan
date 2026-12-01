@@ -5,6 +5,20 @@ import path from 'node:path';
 export const permanentMemoryMaxTextLength = 1800;
 export const permanentMemoryAdminUserId = '635107514471415808';
 
+export function parsePermanentMemoryManagementCommand(content) {
+  const normalizedContent = String(content ?? '').trim();
+  if (normalizedContent === '%영구기억') {
+    return { type: 'list' };
+  }
+
+  const deleteMatch = normalizedContent.match(/^%영구기억삭제\s+(.+)$/);
+  if (deleteMatch) {
+    return { type: 'delete', numberText: deleteMatch[1].trim() };
+  }
+
+  return null;
+}
+
 export class PermanentMemoryCorruptedError extends Error {
   constructor(filePath, cause) {
     super(`Permanent memory storage is corrupted: ${filePath}`, { cause });

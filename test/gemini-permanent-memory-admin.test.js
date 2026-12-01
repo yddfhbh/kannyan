@@ -5,9 +5,22 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   getPermanentMemoryContributorIds,
+  parsePermanentMemoryManagementCommand,
   PermanentMemoryStore,
   permanentMemoryAdminUserId,
 } from '../src/gemini-permanent-memory.js';
+
+test('영구기억 관리 명령은 새 % prefix만 인식하고 일반 % 대화와 충돌하지 않는다', () => {
+  assert.deepEqual(parsePermanentMemoryManagementCommand('%영구기억'), { type: 'list' });
+  assert.deepEqual(parsePermanentMemoryManagementCommand('%영구기억삭제 2'), {
+    type: 'delete',
+    numberText: '2',
+  });
+  assert.equal(parsePermanentMemoryManagementCommand('!영구기억'), null);
+  assert.equal(parsePermanentMemoryManagementCommand('!영구기억삭제 2'), null);
+  assert.equal(parsePermanentMemoryManagementCommand('%영구기억에 대해 알려줘'), null);
+  assert.equal(parsePermanentMemoryManagementCommand('%질문 영구기억'), null);
+});
 
 async function createStore() {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kannyang-permanent-memory-'));
