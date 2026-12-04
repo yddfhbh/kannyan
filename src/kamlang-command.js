@@ -25,7 +25,8 @@ function makeModal() {
 export function formatKamResult(result) {
   const labels = {
     success: '실행 성공', error: '실행 오류', timeout: '실행 시간 초과',
-    'output-limit': '출력 한도 초과', unavailable: '캄어 실행 환경을 사용할 수 없습니다.',
+    'output-limit': '출력 한도 초과', 'resource-limit': '실행 자원 한도 초과',
+    crash: '인터프리터 비정상 종료', unavailable: '캄어 실행 환경을 사용할 수 없습니다.',
   };
   const summary = '**캄어 · ' + (labels[result.status] || '실행 오류') + '**'
     + ' (' + result.elapsed + 'ms)';

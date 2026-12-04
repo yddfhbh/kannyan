@@ -30,6 +30,15 @@ export function sandboxInvocation(binary, source) {
   };
 }
 
+export function classifyKamExit(reason, exitCode, signal, stderr) {
+  if (reason) return reason;
+  if (/^(?:bwrap|prlimit):/m.test(stderr)) return 'unavailable';
+  if (exitCode === 75 && /\[KamLang\] (?:execution step|memory) limit exceeded/.test(stderr)) return 'resource-limit';
+  if (exitCode === 152 || signal === 'SIGXCPU') return 'timeout';
+  if (signal || (exitCode >= 128 && exitCode <= 255)) return 'crash';
+  return exitCode === 0 ? 'success' : 'error';
+}
+
 export async function runKamlang(code, input = '') {
   const source = prepareKamSource(code);
   if (typeof input !== 'string' || input.length > MAX_INPUT || input.includes('\0')) {
@@ -80,9 +89,8 @@ export async function runKamlang(code, input = '') {
       clearTimeout(timer);
       const stdout = Buffer.concat(out).toString('utf8');
       const stderr = Buffer.concat(err).toString('utf8');
-      const unavailable = /^(?:bwrap|prlimit):/m.test(stderr);
       resolve({
-        status: reason || (unavailable ? 'unavailable' : exitCode === 0 ? 'success' : 'error'),
+        status: classifyKamExit(reason, exitCode, signal, stderr),
         stdout, stderr, exitCode, signal, elapsed: Date.now() - started,
       });
     });

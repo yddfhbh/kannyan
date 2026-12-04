@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareKamSource, sandboxInvocation, MAX_CODE } from '../src/kamlang-runner.js';
+import { prepareKamSource, sandboxInvocation, classifyKamExit, MAX_CODE } from '../src/kamlang-runner.js';
 import { formatKamResult } from '../src/kamlang-command.js';
 
 test('wraps a snippet and normalizes line endings', () => {
@@ -34,4 +34,13 @@ test('long output and code fences are attachments; mentions disabled', () => {
 test('sandbox errors do not expose host paths', () => {
   const response = formatKamResult({ status: 'unavailable', elapsed: 1, stderr: 'bwrap: /secret' });
   assert.ok(!response.content.includes('/secret'));
+});
+
+test('resource exhaustion, CPU timeout and native crashes are distinct', () => {
+  assert.equal(classifyKamExit(null, 75, null, '[KamLang] execution step limit exceeded'), 'resource-limit');
+  assert.equal(classifyKamExit(null, 75, null, '[KamLang] memory limit exceeded'), 'resource-limit');
+  assert.equal(classifyKamExit(null, 139, null, ''), 'crash');
+  assert.equal(classifyKamExit(null, 152, null, ''), 'timeout');
+  assert.equal(classifyKamExit(null, 75, null, ''), 'error');
+  assert.equal(classifyKamExit('output-limit', 137, null, ''), 'output-limit');
 });
