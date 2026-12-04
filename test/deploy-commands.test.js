@@ -135,3 +135,12 @@ test('TETR.IO login commands retain restricted administrator permission', () => 
     assert.equal(commands.find((item) => item.name === name)?.default_member_permissions, '0');
   }
 });
+
+test('KamLang supports both guild and user installs in every interaction context', () => {
+  const kam = buildSlashCommands().find(item => item.name === '캄어');
+  assert.ok(kam);
+  assert.deepEqual(kam.integration_types, [0, 1]);
+  assert.deepEqual(kam.contexts, [0, 1, 2]);
+  const plan = getGlobalRegistrationPlan([{ name: 'KanNyan', description: 'Activity', type: 4, handler: 2 }]);
+  assert.deepEqual(plan.body.find(item => item.name === '캄어'), kam);
+});

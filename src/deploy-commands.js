@@ -21,6 +21,8 @@ function buildSlashCommands() {
   new SlashCommandBuilder()
     .setName('캄어')
     .setDescription('캄어 코드를 실행합니다.')
+    .setIntegrationTypes(0, 1)
+    .setContexts(0, 1, 2)
     .toJSON(),
   new SlashCommandBuilder()
     .setName('리오로그인')
