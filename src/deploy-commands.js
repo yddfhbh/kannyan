@@ -19,6 +19,10 @@ const adminOnlyPermission = PermissionsBitField.Flags.Administrator;
 function buildSlashCommands() {
   return [
   new SlashCommandBuilder()
+    .setName('캄어')
+    .setDescription('캄어 코드를 실행합니다.')
+    .toJSON(),
+  new SlashCommandBuilder()
     .setName('리오로그인')
     .setDescription('지정 운영자가 Discord 유저의 TETR.IO 계정을 수동 연동합니다.')
     .setDefaultMemberPermissions(0)

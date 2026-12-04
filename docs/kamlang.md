@@ -1,0 +1,7 @@
+# KamLang /캄어
+
+The Discord command opens a multiline modal; snippets are wrapped with the KamLang main block, full programs are preserved. Optional stdin is supplied via a pipe. The interpreter is never executed through a shell. Linux only; requires /usr/bin/bwrap and /usr/bin/prlimit and a statically linked KamLang executable. No unsandboxed fallback. Limits: 3s wall time, 2s CPU, 64 MiB virtual memory, 16 KiB combined output, 2 concurrent jobs, 1 per user, 5s user cooldown. Limits apply per process; this is not a formal security audit. The sandbox mounts only the interpreter, isolates namespaces, and clears its environment.
+
+The uploaded interpreter is not included here because redistribution permission was not established. Install from the original archive on the server as the bot user. Compile the eight C sources with cc -static -std=c11 -O2 -Wall -Wextra -o kamlang_c main.c utf8.c lexer.c ast.c parser.c value.c env.c eval.c -lm. Install executable at ~/.local/lib/kamlang/kamlang_c or set KAMLANG_BINARY to its absolute path. Never mount the bot repository, home, or credentials inside the sandbox.
+
+Before deployment, run node --test test/kamlang.test.js and the existing npm test suite. Verify the sandbox as the actual unprivileged PM2 user with a known valid KamLang program, invalid program, infinite loop, and output cap. If bubblewrap namespaces are blocked, do not weaken host security settings or bypass the sandbox. Only then register the command and restart the existing bot according to its deployment procedure.
