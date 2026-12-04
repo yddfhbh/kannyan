@@ -1,3 +1,4 @@
+import { handleKamlangInteraction } from './kamlang-command.js';
 import { handleChessleInviteInteraction } from './chessle-invite.js';
 import { createChessleLiveMonitor } from './chessle/live-feed.js';
 import { formatChatDisplayAnswer } from './chat-display.js';
@@ -5644,6 +5645,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (blacklistedInteractionBlocked) {
       return;
     }
+
+    if (await handleKamlangInteraction(interaction)) return;
 
     if (await handlePermanentMemoryManagementInteraction(interaction)) {
       return;
