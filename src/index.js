@@ -2777,98 +2777,15 @@ async function runChessReplyWithTimeout(label, fallback, task) {
 }
 
 async function createNaturalChessDrawReply(message, facts = {}) {
-  const fallback = '무승부 제안 받아들일게냥. 이번 판은 무승부로 마무리하자냥.';
-
-  if (geminiApiKeys.length === 0) {
-    return fallback;
-  }
-
-  return runChessReplyWithTimeout('draw', fallback, async () => {
-    const prompt = [
-      '사용자가 체스 대국 중 무승부를 제안했다.',
-      '깐냥이는 무조건 무승부 제안을 받아들인다.',
-      '',
-      '[확정 사실]',
-      `사용자가 잡은 체스 색: ${facts.userColor === 'b' ? '흑' : facts.userColor === 'w' ? '백' : '알 수 없음'}`,
-      `깐냥이가 잡은 체스 색: ${facts.botColor === 'b' ? '흑' : facts.botColor === 'w' ? '백' : '알 수 없음'}`,
-      facts.fen ? `마지막 FEN(출력 금지): ${facts.fen}` : '',
-      '',
-      '[출력 규칙]',
-      '디스코드 채팅에 바로 보낼 자연스러운 한국어 1문장만 출력한다.',
-      '무승부 제안을 받아들인다고 짧게 말한다.',
-      '아쉽다, 다음에 또 하자, 언제든 말해달라 같은 상담원식 문구는 쓰지 않는다.',
-      '승리/패배/체크메이트를 지어내지 않는다.',
-      'FEN은 출력하지 않는다.',
-      '“백인 사용자”, “흑인 사용자”라는 표현은 절대 쓰지 않는다.',
-      '“응냥”으로 시작하지 말고 바로 본론부터 말한다.',
-      `사용자 원문: ${String(message.content ?? '').trim()}`,
-    ].filter(Boolean).join('\n');
-
-    const answerResult = await generateGeminiAnswer(prompt, {
-      currentUserContext: getGeminiCurrentUserContext(message),
-    });
-
-    const answer = normalizeKannyangSpeech(String(answerResult.answer ?? '').trim());
-
-    if (
-      !looksLikeConsistentKannyangSpeech(answer)
-      || /(?:백인|흑인)\s*사용자/.test(answer) ||
-      /\[체스판\s*상황\]|(?:^|\n)\s*백\s*:|(?:^|\n)\s*흑\s*:/.test(answer) ||
-      looksLikeAsciiChessBoard(answer)
-    ) {
-      return fallback;
-    }
-
-    return answer || fallback;
-  });
+  return '무승부 제안 받아들일게냥. 이번 판은 무승부로 마무리하자냥. (1/2-1/2)';
 }
 
 async function createNaturalChessStopReply(message, facts = {}) {
-  const fallback = '기권 확인했다냥. 이번 판은 여기서 마무리하겠다냥.';
-
-  if (geminiApiKeys.length === 0) {
-    return fallback;
+  if (facts.userColor === 'w' || facts.userColor === 'b') {
+    const result = facts.userColor === 'w' ? '0-1' : '1-0';
+    return `기권 확인했다냥. 이번 판은 내가 이겼다냥. (${result})`;
   }
-
-  return runChessReplyWithTimeout('stop', fallback, async () => {
-    const prompt = [
-      '사용자와 깐냥이가 체스 대국을 하다가, 사용자가 대국 종료/기권/그만하기를 요청했다.',
-      '승패나 결과는 확정되지 않았으면 지어내지 마라.',
-      '',
-      '[확정 사실]',
-      `사용자가 잡은 체스 색: ${facts.userColor === 'b' ? '흑' : facts.userColor === 'w' ? '백' : '알 수 없음'}`,
-      `깐냥이가 잡은 체스 색: ${facts.botColor === 'b' ? '흑' : facts.botColor === 'w' ? '백' : '알 수 없음'}`,
-      facts.fen ? `마지막 FEN(사용자가 요구하지 않으면 출력 금지): ${facts.fen}` : '',
-      '',
-      '[출력 규칙]',
-'디스코드 채팅에 바로 보낼 자연스러운 한국어 1문장만 출력한다.',
-'사용자의 기권/종료 요청을 확인하고, 이번 판을 마무리한다고만 짧게 말한다.',
-'“아쉽지만”, “다음에 또 하고 싶다면”, “언제든 말해달라” 같은 상담원식 마무리는 쓰지 않는다.',
-'상대가 기권했다고 놀리거나 비난하지 않는다.',
-'승리/패배/체크메이트를 지어내지 않는다.',
-'FEN은 출력하지 않는다.',
-'“백인 사용자”, “흑인 사용자”라는 표현은 절대 쓰지 않는다.',
-'“응냥”으로 시작하지 말고 바로 본론부터 말한다.',
-      `사용자 원문: ${String(message.content ?? '').trim()}`,
-    ].filter(Boolean).join('\n');
-
-    const answerResult = await generateGeminiAnswer(prompt, {
-      currentUserContext: getGeminiCurrentUserContext(message),
-    });
-
-    const answer = normalizeKannyangSpeech(String(answerResult.answer ?? '').trim());
-
-    if (
-      !looksLikeConsistentKannyangSpeech(answer)
-      || /(?:백인|흑인)\s*사용자/.test(answer)
-      || /\[체스판\s*상황\]|(?:^|\n)\s*백\s*:|(?:^|\n)\s*흑\s*:/.test(answer)
-      || looksLikeAsciiChessBoard(answer)
-    ) {
-      return fallback;
-    }
-
-    return answer || fallback;
-  });
+  return '기권 확인했다냥. 이번 판은 여기서 마무리하겠다냥.';
 }
 
 async function createNaturalChessPlayReply(message, facts) {
@@ -2929,6 +2846,10 @@ function isLocalChessDrawOfferText(text) {
 }
 
 async function classifyChessControlIntent(message, text, existingSession) {
+  // Explicit resignation commands do not require Gemini.
+  if (existingSession && /^(?:기권|항복|resign)$/i.test(String(text ?? '').trim())) {
+    return { action: 'stop', userColor: '', botColor: '' };
+  }
   if (geminiApiKeys.length === 0) {
     return {
       action: 'unknown',
