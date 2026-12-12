@@ -100,7 +100,7 @@ test('news fetch keeps existing private address and redirect protection',async()
 });
 
 
-test('actual news delivery retains date, title, summary and scope with URLs only in internal evidence', async () => {
+test('actual news delivery retains date, title, summary and clickable source links', async () => {
   const { runtime } = await import('../scripts/lib/chat-verification-runtime.js');
   const verified = {status:'success',results:[{title:'새 AI 모델 공개',publishedAt:'2026-10-14T09:00:00Z',pageText:'새 AI 모델이 공개됐다. 개발사는 해당 모델의 언어 처리 기능과 제공 범위를 소개했다. 공개 시점의 지원 항목은 기사에 설명한 범위에 한정된다.',url:'https://publisher.test/stories/new-ai'}], newsVerification:{articles:1,freshnessDays:14},context:'기사 근거'};
   const r = runtime({search:verified,localAnswer:'',plan:{mode:'search',query:'AI 뉴스',purpose:'최신 기사 요약',externalPrompt:'AI 뉴스 요약'}});

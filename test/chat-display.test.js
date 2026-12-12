@@ -35,7 +35,7 @@ test('standalone and URL-labelled sources remain clickable without previews', ()
     '제목: 공식 안내\nURL: <https://source.test/a_(b)>.');
 });
 
-test('fabricated citations are rejected before display; automatic manifest remains internal', () => {
+test('fabricated citations are rejected and verified manifest links remain clickable', () => {
   const evidence = '[1] 제목: ETS 안내\nURL: https://www.ets.org/fees\n확인한 본문: ETS 등록비는 장소별 안내다.';
   const invalid = validateChatCitationsWithStatus('응시료는 999원이다. https://fake.test', evidence);
   assert.equal(invalid.valid,false);
@@ -47,7 +47,7 @@ test('fabricated citations are rejected before display; automatic manifest remai
   assert.match(formatChatDisplayAnswer(valid.answer), /<https:\/\/www\.ets\.org\/fees>/);
   assert.match(evidence,/https:/);
 });
-test('fact and partial delivery retain the verified internal answer without sending URLs', async () => {
+test('fact and partial delivery retain verified answers with clickable source links', async () => {
   for (const source of ['chat-news','chat-wiki-age','chat-no-evidence','chat-web-age']) {
     const r=runtime();
     const answer='ETS 공식 안내 기준 시험 장소를 선택해야 한다냥. 금액은 확인하지 못했다냥.\nhttps://www.ets.org/fees';
