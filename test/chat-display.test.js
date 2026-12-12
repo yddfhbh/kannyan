@@ -5,13 +5,36 @@ import { validateChatCitationsWithStatus } from '../src/chat-evidence.js';
 import { runtime } from '../scripts/lib/chat-verification-runtime.js';
 
 const message = question => ({content:`%${question}`,author:{id:'test',username:'test'},guildId:'g',channelId:'c',client:{user:{username:'깐냥'}},attachments:new Map(),channel:{send:async()=>{}}});
-test('chat display removes Markdown, bare, automatic and reference links while retaining claims', () => {
-  for (const link of ['[기상청](https://www.weather.go.kr/w/forecast/notice.do?stnId=159)', '<https://source.test/a>', 'https://source.test/a', '[1](https://source.test/a)', '[ETS](https://source.test/a_(b))', 'www.source.test/a', '[ETS][official]\n[official]: https://source.test/a']) {
-    const displayed = formatChatDisplayAnswer(`부산 예보는 흐림이다냥.\n${link}\n출처: https://source.test/a`);
-    assert.match(displayed,/부산 예보는 흐림/);
-    assert.doesNotMatch(displayed,/https?:|www\.|source\.test|weather\.go\.kr|\]\(/);
-  }
+test('chat display preserves body links and suppresses previews only for source URLs', () => {
+  const bodyUrl = 'https://body.test/page';
+  const weatherUrl = 'https://www.weather.go.kr/w/forecast/notice.do?stnId=159';
+  const parenthesizedUrl = 'https://source.test/a_(b)';
+  const displayed = formatChatDisplayAnswer([
+    '본문 링크: ' + bodyUrl,
+    '[기상청](' + weatherUrl + ')',
+    '',
+    '출처:',
+    '1. 기상청 - ' + weatherUrl,
+    '2. 참고 자료 - ' + parenthesizedUrl,
+    'https://source.test/standalone',
+  ].join('\n'));
+
+  assert.ok(displayed.includes('본문 링크: ' + bodyUrl));
+  assert.ok(displayed.includes('[기상청](' + weatherUrl + ')'));
+  assert.ok(displayed.includes('1. 기상청 - <' + weatherUrl + '>'));
+  assert.ok(displayed.includes('2. 참고 자료 - <' + parenthesizedUrl + '>'));
+  assert.ok(displayed.includes('<https://source.test/standalone>'));
+  const sourceSection = displayed.split('출처:')[1] ?? '';
+  assert.doesNotMatch(sourceSection.replace(/<https?:\/\/[^>]+>/g, ''), /https?:\/\//);
 });
+
+test('standalone and URL-labelled sources remain clickable without previews', () => {
+  assert.equal(formatChatDisplayAnswer('설명\nhttps://source.test/a'),
+    '설명\n<https://source.test/a>');
+  assert.equal(formatChatDisplayAnswer('제목: 공식 안내\nURL: https://source.test/a_(b).'),
+    '제목: 공식 안내\nURL: <https://source.test/a_(b)>.');
+});
+
 test('fabricated citations are rejected before display; automatic manifest remains internal', () => {
   const evidence = '[1] 제목: ETS 안내\nURL: https://www.ets.org/fees\n확인한 본문: ETS 등록비는 장소별 안내다.';
   const invalid = validateChatCitationsWithStatus('응시료는 999원이다. https://fake.test', evidence);
@@ -21,7 +44,7 @@ test('fabricated citations are rejected before display; automatic manifest remai
   assert.equal(valid.valid,true);
   assert.equal(valid.reason,'supported-manifest-attached');
   assert.match(valid.answer,/https:/);
-  assert.doesNotMatch(formatChatDisplayAnswer(valid.answer),/https:/);
+  assert.match(formatChatDisplayAnswer(valid.answer), /<https:\/\/www\.ets\.org\/fees>/);
   assert.match(evidence,/https:/);
 });
 test('fact and partial delivery retain the verified internal answer without sending URLs', async () => {
@@ -29,24 +52,21 @@ test('fact and partial delivery retain the verified internal answer without send
     const r=runtime();
     const answer='ETS 공식 안내 기준 시험 장소를 선택해야 한다냥. 금액은 확인하지 못했다냥.\nhttps://www.ets.org/fees';
     await r.context.sendChatFactReply(message('질문'),'질문',answer,new Date(),source);
-    assert.doesNotMatch(r.sent[0],/https:/);
+    assert.match(r.sent[0], /<https:\/\/www\.ets\.org\/fees>/);
     assert.match(r.sent[0],/금액은 확인하지 못/);
     assert.equal(r.stored[1].text,answer);
   }
 });
-test('ordinary generated chat delivery strips links after the answer is produced', async () => {
+test('ordinary generated chat delivery preserves clickable body links', async () => {
   const r=runtime({localAnswer:'확인한 설명 [자료](https://source.test)이다냥.'});
   await r.context.handleGeminiFallbackMessage(message('안녕'));
-  assert.match(r.sent[0],/확인한 설명 자료/);
-  assert.doesNotMatch(r.sent[0],/https:/);
+  assert.match(r.sent[0],/확인한 설명 \[자료\]\(https:\/\/source\.test\)이다냥\./);
   assert.match(r.stored[1].text,/https:/);
 });
 
-test('removing an inline source URL does not leave its opening parenthesis', () => {
-  assert.equal(
-    formatChatDisplayAnswer('공식 패치 노트 페이지(https://tetr.io/about/patchnotes/) 직접 확인해보는 것을 추천한다냥.'),
-    '공식 패치 노트 페이지 직접 확인해보는 것을 추천한다냥.'
-  );
+test('inline body URLs remain visible and clickable', () => {
+  const answer = '공식 패치 노트 페이지(https://tetr.io/about/patchnotes/) 직접 확인해보는 것을 추천한다냥.';
+  assert.equal(formatChatDisplayAnswer(answer), answer);
 });
 
 test('captured KMA mixed evidence reaches delivery with issue time distinct from target day', async () => {
@@ -63,7 +83,9 @@ test('captured KMA mixed evidence reaches delivery with issue time distinct from
   assert.match(r.sent[0],/CODEX.*깐냥/);
   assert.match(r.sent[0],/17일[^]*가끔 구름많다가 밤부터 흐려짐/);
   assert.match(r.sent[0],/발표/);
-  assert.doesNotMatch(r.sent[0],/https?:|18일|10~50mm/);
+  assert.match(r.sent[0], /<https:\/\/weather\.test\/district>/);
+  assert.doesNotMatch(r.sent[0].replace(/<https?:\/\/[^>]+>/g,''), /https?:\/\//);
+  assert.doesNotMatch(r.sent[0], /18일|10~50mm/);
   assert.match(r.stored.at(-1).text,/https:/);
   assert.equal(data.results[0].pageText,source.pageText);
 });
@@ -77,7 +99,9 @@ test('ETS scoped partial delivery never invents an amount and preserves the inte
   assert.match(r.sent[0],/ETS 공식 안내/);
   assert.match(r.sent[0],/기본 응시료 금액은 확인하지 못/);
   assert.match(r.sent[0],/국가·지역/);
-  assert.doesNotMatch(r.sent[0],/https?:|\d+\s*(?:원|달러|USD|KRW)/);
+  assert.match(r.sent[0], /<https:\/\/www\.kr\.ets\.org\/toefl\/test-takers\/ibt\/register\/fees\.html>/);
+  assert.doesNotMatch(r.sent[0].replace(/<https?:\/\/[^>]+>/g,''), /https?:\/\//);
+  assert.doesNotMatch(r.sent[0], /\d+\s*(?:원|달러|USD|KRW)/);
   assert.ok(r.stored.at(-1).text.includes(url));
   assert.ok(r.stored.at(-1).text.includes(quote));
 });

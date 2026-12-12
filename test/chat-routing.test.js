@@ -76,7 +76,8 @@ test('ordinary percent wiki age route uses exact document evidence and stores th
   const r = runtime({ localAnswer:'', plan:{mode:'search',query:'파이호크',purpose:'생년월일 확인',externalPrompt:prompt}, wiki: { status: 'success', results, context: '검증용 가상 생일' } });
   await r.context.handleGeminiFallbackMessage(message(`%${prompt}`), { now });
   assert.match(r.sent[0], /만 26세/);
-  assert.doesNotMatch(r.sent[0], /https?:\/\//);
+  assert.match(r.sent[0], /<https:\/\/pyhok\.com/);
+  assert.doesNotMatch(r.sent[0].replace(/<https?:\/\/[^>]+>/g, ''), /https?:\/\//);
   assert.equal(r.queries.length, 0);
   assert.equal(r.generated.length, 1);
   assert.equal(r.stored.length, 2);

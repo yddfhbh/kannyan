@@ -114,7 +114,8 @@ test('actual news delivery retains date, title, summary and scope with URLs only
   await r.context.handleGeminiFallbackMessage({content:'%최신 AI 뉴스 검색해서 요약해줘',author:{id:'test',username:'test'},guildId:'g',channelId:'c',client:{user:{username:'깐냥'}},attachments:new Map(),channel:{send:async()=>{}}});
   assert.equal(r.sent.length,1);
   for (const value of ['1건뿐','최근 14일','새 AI 모델 공개','게시일: 2026-10-14T09:00:00Z','요약: 새 모델 공개']) assert.ok(r.sent[0].includes(value),value);
-  assert.doesNotMatch(r.sent[0],/https?:\/\//);
+  assert.match(r.sent[0], /<https:\/\/publisher\.test\/stories\/new-ai>/);
+  assert.doesNotMatch(r.sent[0].replace(/<https?:\/\/[^>]+>/g, ''), /https?:\/\//);
   assert.match(r.stored.at(-1).text,/https:\/\/publisher.test/);
   assert.equal(verified.results[0].url,'https://publisher.test/stories/new-ai');
   const fallback = await answerVerifiedNews(verified, async()=>({answer:'지원되지 않는 주장',citationsValid:false}));

@@ -148,7 +148,7 @@ for(const id of ['wiki','self-answer']) test(`latest captured ${id} preserves fi
   };
   await r.context.handleGeminiFallbackMessage(message(f.question),{now:new Date(f.now)});
   assert.deepEqual(r.sent,f.final.map(formatChatDisplayAnswer));
-  assert.doesNotMatch(r.sent.join("\n"),/https?:\/\//);
+  assert.doesNotMatch(r.sent.join("\n").replace(/<https?:\/\/[^>]+>/g, ""), /https?:\/\//);
 });
 
 test('planning retries cannot consume the first evidence review reservation', async () => {
