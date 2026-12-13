@@ -28,6 +28,21 @@ test('chat display preserves body links and suppresses previews only for source 
   assert.doesNotMatch(sourceSection.replace(/<https?:\/\/[^>]+>/g, ''), /https?:\/\//);
 });
 
+test('source Markdown destinations and labels survive without previews; ordinary lists and code stay intact', () => {
+  assert.equal(formatChatDisplayAnswer("본문 링크: https://body.test/page\n[기상청](https://source.test/a)\n\n출처:\n1. 기상청 - https://source.test/a\n2. [문서](https://source.test/a_(b(c))?q=1&x=2)\nhttps://source.test/standalone"), "본문 링크: https://body.test/page\n[기상청](https://source.test/a)\n\n출처:\n1. 기상청 - <https://source.test/a>\n2. 문서 — <https://source.test/a_(b(c))?q=1&x=2>\n<https://source.test/standalone>");
+  assert.equal(formatChatDisplayAnswer("출처: 있구나냥 https://example.test/입니다냥"), "출처: 있구나냥 <https://example.test/입니다냥>");
+  assert.equal(formatChatDisplayAnswer("**출처:**\n⠀\n- [문서](<https://source.test/a_(b)> \"제목\")\n- www.source.test/b"), "**출처:**\n⠀\n- 문서 — <https://source.test/a_(b)>\n- <https://www.source.test/b>");
+  assert.equal(formatChatDisplayAnswer("설명\nhttps://source.test/a"), "설명\n<https://source.test/a>");
+  assert.equal(formatChatDisplayAnswer("제목: 공식 안내\nURL: https://source.test/a_(b)."), "제목: 공식 안내\nURL: <https://source.test/a_(b)>.");
+  assert.equal(formatChatDisplayAnswer("- 본문 링크 https://body.test/a\n출처: [1](https://source.test/a), [2](https://source.test/b)"), "- 본문 링크 https://body.test/a\n출처: 1 — <https://source.test/a>, 2 — <https://source.test/b>");
+  assert.equal(formatChatDisplayAnswer("출처: [https://source.test/a]"), "출처: [<https://source.test/a>]");
+  assert.equal(formatChatDisplayAnswer("출처: `https://code.test/a` https://source.test/a"), "출처: `https://code.test/a` <https://source.test/a>");
+  assert.equal(formatChatDisplayAnswer("```txt\n출처: https://code.test/a\n\n\n```"), "```txt\n출처: https://code.test/a\n\n\n```");
+  assert.equal(formatChatDisplayAnswer("공식 패치 노트 페이지(https://tetr.io/about/patchnotes/) 직접 확인해보는 것을 추천한다냥."), "공식 패치 노트 페이지(https://tetr.io/about/patchnotes/) 직접 확인해보는 것을 추천한다냥.");
+  const input = '출처: [문서](https://source.test/a_(b))';
+  assert.equal(formatChatDisplayAnswer(formatChatDisplayAnswer(input)), formatChatDisplayAnswer(input));
+});
+
 test('standalone and URL-labelled sources remain clickable without previews', () => {
   assert.equal(formatChatDisplayAnswer('설명\nhttps://source.test/a'),
     '설명\n<https://source.test/a>');
@@ -83,7 +98,8 @@ test('captured KMA mixed evidence reaches delivery with issue time distinct from
   assert.match(r.sent[0],/CODEX.*깐냥/);
   assert.match(r.sent[0],/17일[^]*가끔 구름많다가 밤부터 흐려짐/);
   assert.match(r.sent[0],/발표/);
-  assert.match(r.sent[0], /<https:\/\/weather\.test\/district>/);
+  assert.ok(r.sent[0].includes('<' + source.url + '>'), r.sent[0]);
+  assert.ok(r.stored.at(-1).text.includes(source.url));
   assert.doesNotMatch(r.sent[0].replace(/<https?:\/\/[^>]+>/g,''), /https?:\/\//);
   assert.doesNotMatch(r.sent[0], /18일|10~50mm/);
   assert.match(r.stored.at(-1).text,/https:/);

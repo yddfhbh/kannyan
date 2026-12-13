@@ -92,7 +92,7 @@ test('actual model-to-Discord path preserves natural speech, cleans malformed le
   }
   assert.ok(final.includes('<https://example.test/있구나냥?q=알려줄게냥냥>'));
   assert.ok(final.includes('[있구나냥](https://example.test/입니다냥)'));
-  assert.ok(final.includes('출처: <https://example.test/입니다냥>'));
+  assert.ok(final.includes('출처: 있구나냥 <https://example.test/입니다냥>'), final);
   assert.ok(final.includes('[1] 맞습니다냥. <https://example.test>'));
   // Display formatting preserves body links and wraps source URLs to suppress previews.
   assert.ok(final.includes("있구나냥"));
